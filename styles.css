@@ -499,6 +499,46 @@ body {
 .touch-controls button[data-dir="down"] { grid-column: 2; grid-row: 2; }
 .touch-controls button[data-dir="right"] { grid-column: 3; grid-row: 2; }
 
+.orientation-prompt {
+  display: none;
+  position: absolute;
+  z-index: 7;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(340px, calc(100% - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(5, 9, 19, 0.9);
+  text-align: center;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.orientation-prompt p {
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+.orientation-prompt button {
+  margin-top: 7px;
+  padding: 7px 12px;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  border-radius: 8px;
+  background: rgba(250, 204, 21, 0.14);
+  color: var(--gold);
+  font: inherit;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+
+.orientation-prompt small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
 @media (pointer: coarse), (max-width: 700px) {
   .touch-controls {
     display: grid;
@@ -518,6 +558,12 @@ body {
   }
   .pill {
     min-width: 72px;
+  }
+}
+
+@media (pointer: coarse) and (orientation: portrait), (max-width: 700px) and (orientation: portrait) {
+  .orientation-prompt {
+    display: block;
   }
 }
 

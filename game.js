@@ -245,6 +245,8 @@ const bannerTitle = document.getElementById("bannerTitle");
 const bannerSub = document.getElementById("bannerSub");
 const retryBtn = document.getElementById("retryBtn");
 const mobilePauseBtn = document.getElementById("mobilePauseBtn");
+const landscapeBtn = document.getElementById("landscapeBtn");
+const orientationStatus = document.getElementById("orientationStatus");
 
 const mapSelect = document.getElementById("mapSelect");
 const chkGraph3D = document.getElementById("chkGraph3D");
@@ -1101,6 +1103,33 @@ function updateVisuals3D(dt, nowMs) {
 }
 
 // Controles
+async function solicitarOrientacionHorizontal() {
+  orientationStatus.textContent = "";
+
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+    try {
+      await document.documentElement.requestFullscreen();
+    } catch {
+      orientationStatus.textContent = "Gira el teléfono manualmente para jugar en horizontal.";
+      return;
+    }
+  }
+
+  const orientation = window.screen.orientation;
+  if (!orientation || typeof orientation.lock !== "function") {
+    orientationStatus.textContent = "Gira el teléfono manualmente para jugar en horizontal.";
+    return;
+  }
+
+  try {
+    await orientation.lock("landscape");
+  } catch {
+    orientationStatus.textContent = "Tu navegador no permite girar automáticamente. Gira el teléfono.";
+  }
+}
+
+landscapeBtn.addEventListener("click", solicitarOrientacionHorizontal);
+
 function actualizarControlPausa() {
   mobilePauseBtn.setAttribute("aria-pressed", String(paused));
   mobilePauseBtn.setAttribute("aria-label", paused ? "Continuar juego" : "Pausar juego");

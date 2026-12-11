@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>PAC-MAN 3D // Graph Engine</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -56,6 +56,11 @@
       </div>
 
       <div id="threeContainer" class="three-container"></div>
+      <div class="orientation-prompt">
+        <p>Para jugar mejor, usa el teléfono en horizontal.</p>
+        <button id="landscapeBtn" type="button">Intentar horizontal</button>
+        <small id="orientationStatus" aria-live="polite"></small>
+      </div>
       <div class="touch-controls" aria-label="Controles táctiles">
         <button type="button" data-dir="up" aria-label="Mover arriba">▲</button>
         <button type="button" data-dir="left" aria-label="Mover izquierda">◀</button>
