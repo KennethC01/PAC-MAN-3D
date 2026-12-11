@@ -295,6 +295,9 @@ let ghostMode = "scatter";
 let readyTimer = 2.5;
 const GHOST_HUNT_DURATION = 90;
 let ghostHuntTimer = GHOST_HUNT_DURATION;
+let pacmanEscapeTargetId = null;
+let pacmanEscapeSteps = 0;
+let pacmanEscapeHistory = [];
 let routeAnalysis = [];
 const routeColors = [0xef4444, 0x2563eb, 0xf472b6, 0xf97316];
 let firstPersonYaw = 0;
@@ -682,6 +685,9 @@ function actualizarRutasAnalisis() {
 
 function resetActores() {
   const cfg = MAPAS[currentMapKey];
+  pacmanEscapeTargetId = null;
+  pacmanEscapeSteps = 0;
+  pacmanEscapeHistory = [];
   const [pr, pc] = cfg.spawnPac;
   const velocidadPacman = (playerRole === "ghost" ? 5.2 : 6.4) + Math.min(level - 1, 5) * 0.12;
   pacman = crearEntidad(pr, pc, velocidadPacman);
@@ -819,36 +825,32 @@ function obtenerDistanciasDesde(inicios) {
   return distancias;
 }
 
-function evaluarRutaEscape(nodoId, anteriorId, pasos, distancias, visitados, distanciaMinima) {
-  const distancia = distancias.get(nodoId) ?? 0;
-  const minima = Math.min(distanciaMinima, distancia);
-  const nodo = grafo.obtenerNodo(nodoId);
-  if (!nodo) return { puntuacion: -Infinity };
+function calcularRutasDesde(inicioId) {
+  const distancias = new Map([[inicioId, 0]]);
+  const anteriores = new Map();
+  const cola = [inicioId];
 
-  const continuaciones = [...nodo.vecinos].filter((vecinoId) =>
-    vecinoId !== anteriorId && !visitados.has(vecinoId)
-  );
-  if (pasos <= 0 || continuaciones.length === 0) {
-    return {
-      puntuacion: minima * 8 + distancia * 0.5 + continuaciones.length * 1.5
-    };
+  for (let indice = 0; indice < cola.length; indice++) {
+    const nodo = grafo.obtenerNodo(cola[indice]);
+    for (const vecinoId of nodo.vecinos) {
+      if (distancias.has(vecinoId)) continue;
+      distancias.set(vecinoId, distancias.get(nodo.id) + 1);
+      anteriores.set(vecinoId, nodo.id);
+      cola.push(vecinoId);
+    }
   }
+  return { distancias, anteriores };
+}
 
-  let mejorRuta = { puntuacion: -Infinity };
-  for (const vecinoId of continuaciones) {
-    const siguienteVisitados = new Set(visitados);
-    siguienteVisitados.add(nodoId);
-    const ruta = evaluarRutaEscape(
-      vecinoId,
-      nodoId,
-      pasos - 1,
-      distancias,
-      siguienteVisitados,
-      minima
-    );
-    if (ruta.puntuacion > mejorRuta.puntuacion) mejorRuta = ruta;
+function reconstruirRuta(inicioId, destinoId, anteriores) {
+  const ruta = [destinoId];
+  let actualId = destinoId;
+  while (actualId !== inicioId) {
+    actualId = anteriores.get(actualId);
+    if (actualId === undefined) return [];
+    ruta.push(actualId);
   }
-  return mejorRuta;
+  return ruta.reverse();
 }
 
 function elegirDireccionEscapePacman() {
@@ -879,26 +881,87 @@ function elegirDireccionEscapePacman() {
   }
 
   const distancias = obtenerDistanciasDesde(amenazas);
+  const distanciaSegura = (nodoId) => distancias.get(nodoId) ?? grafo.nodos.size;
+  const rutasPacman = calcularRutasDesde(actualId);
+  const currentThreatDistance = distanciaSegura(actualId);
+  let rutaActual = pacmanEscapeTargetId
+    ? reconstruirRuta(actualId, pacmanEscapeTargetId, rutasPacman.anteriores)
+    : [];
+  const threatAlongRoute = rutaActual.slice(1, 5).reduce(
+    (minima, nodoId) => Math.min(minima, distanciaSegura(nodoId)),
+    Infinity
+  );
+  const debeReplanear =
+    rutaActual.length < 2 ||
+    pacmanEscapeSteps >= 4 ||
+    currentThreatDistance <= 4 ||
+    threatAlongRoute <= 2;
+
+  if (debeReplanear) {
+    let mejorObjetivo = null;
+    for (const [nodoId, distanciaRuta] of rutasPacman.distancias) {
+      if (distanciaRuta < 3 || distanciaRuta > 10) continue;
+      const nodo = grafo.obtenerNodo(nodoId);
+      if (!nodo) continue;
+
+      const ruta = reconstruirRuta(actualId, nodoId, rutasPacman.anteriores);
+      const distanciaAmenaza = distanciaSegura(nodoId);
+      const seguridadRuta = ruta.slice(1).reduce(
+        (minima, pasoId) => Math.min(minima, distanciaSegura(pasoId)),
+        Infinity
+      );
+      const salidasSeguras = [...nodo.vecinos].filter((vecinoId) =>
+        distanciaSegura(vecinoId) >= distanciaAmenaza - 1
+      ).length;
+      const nodosRepetidos = ruta.slice(1).filter((pasoId) =>
+        pacmanEscapeHistory.includes(pasoId)
+      ).length;
+      const puntuacion =
+        seguridadRuta * 6 +
+        distanciaAmenaza * 2 +
+        salidasSeguras * 2.5 +
+        Math.min(nodo.vecinos.size, 3) * 2 -
+        (nodo.vecinos.size <= 1 ? 7 : 0) -
+        distanciaRuta * 0.4 -
+        nodosRepetidos * 2 +
+        Math.random() * 0.05;
+
+      if (!mejorObjetivo || puntuacion > mejorObjetivo.puntuacion) {
+        mejorObjetivo = { nodoId, puntuacion, ruta };
+      }
+    }
+
+    pacmanEscapeTargetId = mejorObjetivo?.nodoId ?? null;
+    pacmanEscapeSteps = 0;
+    rutaActual = mejorObjetivo?.ruta ?? [];
+  } else {
+    pacmanEscapeSteps++;
+  }
+
+  if (rutaActual.length > 1) {
+    const siguienteId = rutaActual[1];
+    const siguiente = grafo.obtenerNodo(siguienteId);
+    const direccion = direcciones.find((dir) => {
+      const destino = obtenerDestino(pacman.fila, pacman.col, dir);
+      return `${destino.fila}-${destino.col}` === siguiente.id;
+    });
+    if (direccion) return direccion;
+  }
+
   const opcionesSeguras = opciones.map((dir) => {
     const destino = obtenerDestino(pacman.fila, pacman.col, dir);
-    const destinoId = `${destino.fila}-${destino.col}`;
-    const ruta = evaluarRutaEscape(
-      destinoId,
-      actualId,
-      4,
-      distancias,
-      new Set([actualId]),
-      Infinity
-    );
+    const nodo = grafo.obtenerNodo(`${destino.fila}-${destino.col}`);
+    const distanciaAmenaza = nodo ? distanciaSegura(nodo.id) : 0;
+    const opcionesSiguientes = nodo?.vecinos.size ?? 0;
     const reversa = dir.dr === -pacman.dir.dr && dir.dc === -pacman.dir.dc;
     return {
       dir,
-      puntuacion: ruta.puntuacion - (reversa ? 0.5 : 0) + Math.random() * 0.1
+      puntuacion: distanciaAmenaza * 4 + opcionesSiguientes * 2 - (reversa ? 0.5 : 0)
     };
   });
-  const mejorPuntuacion = Math.max(...opcionesSeguras.map((opcion) => opcion.puntuacion));
-  const mejores = opcionesSeguras.filter((opcion) => opcion.puntuacion === mejorPuntuacion);
-  return mejores[Math.floor(Math.random() * mejores.length)].dir;
+  return opcionesSeguras.reduce((mejor, opcion) =>
+    opcion.puntuacion > mejor.puntuacion ? opcion : mejor
+  ).dir;
 }
 
 function moverEntidad(entidad, dt, alLlegar = null, multiplicadorVelocidad = 1) {
@@ -995,6 +1058,8 @@ function recogerPuntoPacman() {
 function stepPacman(dt) {
   moverEntidad(pacman, dt, () => {
     if (playerRole === "ghost") {
+      pacmanEscapeHistory.push(`${pacman.fila}-${pacman.col}`);
+      if (pacmanEscapeHistory.length > 12) pacmanEscapeHistory.shift();
       pacman.nextDir = elegirDireccionEscapePacman();
     } else {
       recogerPuntoPacman();
