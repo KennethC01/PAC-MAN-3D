@@ -304,9 +304,9 @@ let firstPersonYaw = 0;
 let firstPersonPitch = -0.08;
 let firstPersonDistance = FIRST_PERSON_DEFAULT_DISTANCE;
 let firstPersonInitialized = false;
-let lookingWithMouse = false;
-let lastMouseX = 0;
-let lastMouseY = 0;
+let lookingWithPointer = false;
+let lastLookX = 0;
+let lastLookY = 0;
 let lookPointerId = null;
 
 let pacman = {};
@@ -1540,37 +1540,50 @@ chkCamFirstPerson.addEventListener("change", () => {
     if (lookPointerId !== null && renderer.domElement.hasPointerCapture(lookPointerId)) {
       renderer.domElement.releasePointerCapture(lookPointerId);
     }
-    lookingWithMouse = false;
+    lookingWithPointer = false;
     lookPointerId = null;
     container.classList.remove("looking");
   }
 });
 
 renderer.domElement.addEventListener("pointerdown", (event) => {
-  if (!chkCamFirstPerson.checked || event.pointerType !== "mouse" || event.button !== 0) return;
-  lookingWithMouse = true;
+  if (
+    !chkCamFirstPerson.checked ||
+    lookPointerId !== null ||
+    (event.pointerType === "mouse" && event.button !== 0)
+  ) return;
+  lookingWithPointer = true;
   lookPointerId = event.pointerId;
-  lastMouseX = event.clientX;
-  lastMouseY = event.clientY;
-  renderer.domElement.setPointerCapture(event.pointerId);
+  lastLookX = event.clientX;
+  lastLookY = event.clientY;
+  if (event.pointerType !== "touch") {
+    renderer.domElement.setPointerCapture(event.pointerId);
+  }
   container.classList.add("looking");
   event.preventDefault();
 });
 
 renderer.domElement.addEventListener("pointermove", (event) => {
-  if (!lookingWithMouse || event.pointerId !== lookPointerId) return;
-  const deltaX = event.clientX - lastMouseX;
-  const deltaY = event.clientY - lastMouseY;
-  lastMouseX = event.clientX;
-  lastMouseY = event.clientY;
-  firstPersonYaw += deltaX * 0.004;
-  firstPersonPitch = THREE.MathUtils.clamp(firstPersonPitch - deltaY * 0.003, -0.9, 0.65);
+  if (!lookingWithPointer || event.pointerId !== lookPointerId) return;
+  const deltaX = event.clientX - lastLookX;
+  const deltaY = event.clientY - lastLookY;
+  lastLookX = event.clientX;
+  lastLookY = event.clientY;
+  const sensibilidad = event.pointerType === "touch" ? 0.006 : 0.004;
+  firstPersonYaw += deltaX * sensibilidad;
+  firstPersonPitch = THREE.MathUtils.clamp(
+    firstPersonPitch - deltaY * sensibilidad * 0.75,
+    -0.9,
+    0.65
+  );
 
-  const lookX = Math.sin(firstPersonYaw);
-  const lookZ = -Math.cos(firstPersonYaw);
-  obtenerActorControlado().nextDir = Math.abs(lookX) > Math.abs(lookZ)
-    ? { dr: 0, dc: Math.sign(lookX) }
-    : { dr: Math.sign(lookZ), dc: 0 };
+  if (event.pointerType === "mouse") {
+    const lookX = Math.sin(firstPersonYaw);
+    const lookZ = -Math.cos(firstPersonYaw);
+    obtenerActorControlado().nextDir = Math.abs(lookX) > Math.abs(lookZ)
+      ? { dr: 0, dc: Math.sign(lookX) }
+      : { dr: Math.sign(lookZ), dc: 0 };
+  }
 });
 
 renderer.domElement.addEventListener("wheel", (event) => {
@@ -1583,15 +1596,15 @@ renderer.domElement.addEventListener("wheel", (event) => {
   );
 }, { passive: false });
 
-function terminarMiradaMouse(event) {
+function terminarMiradaPointer(event) {
   if (event.pointerId !== lookPointerId) return;
-  lookingWithMouse = false;
+  lookingWithPointer = false;
   lookPointerId = null;
   container.classList.remove("looking");
 }
 
-renderer.domElement.addEventListener("pointerup", terminarMiradaMouse);
-renderer.domElement.addEventListener("pointercancel", terminarMiradaMouse);
+renderer.domElement.addEventListener("pointerup", terminarMiradaPointer);
+renderer.domElement.addEventListener("pointercancel", terminarMiradaPointer);
 
 chkPause.addEventListener("change", () => {
   paused = chkPause.checked;

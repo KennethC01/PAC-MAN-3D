@@ -66,6 +66,7 @@ body {
 
 .three-container.first-person canvas {
   cursor: grab;
+  touch-action: none;
 }
 
 .three-container.first-person.looking canvas {
