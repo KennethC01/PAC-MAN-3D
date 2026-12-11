@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PAC-MAN 3D // Graph Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <main class="viewport-card">
+      <div class="hud-overlay">
+        <div class="hud-top">
+          <div class="title-block">
+            <span class="pulse"></span>
+            <div>
+              <h1>PAC-MAN <span>3D</span></h1>
+              <small>GRAPH PATHFINDING EDITION</small>
+            </div>
+          </div>
+
+          <div class="hud-stats">
+            <div class="pill">
+              <span>SCORE</span>
+              <strong id="score">0000</strong>
+            </div>
+            <div class="pill">
+              <span>HIGH</span>
+              <strong id="highScore">0000</strong>
+            </div>
+            <div class="pill">
+              <span>LIVES</span>
+              <strong id="lives">♥♥♥</strong>
+            </div>
+            <div class="pill">
+              <span>MODE</span>
+              <strong id="modeLabel" class="mode-hunt">HUNT</strong>
+            </div>
+            <div class="pill">
+              <span>LEVEL</span>
+              <strong id="levelLabel">1</strong>
+            </div>
+          </div>
+        </div>
+
+        <div id="banner" class="banner hidden">
+          <h2 id="bannerTitle">GAME OVER</h2>
+          <p id="bannerSub">Presiona R o haz clic para reintentar</p>
+          <button id="retryBtn" type="button">PLAY AGAIN</button>
+        </div>
+        <div id="countdown" class="countdown hidden">READY!</div>
+      </div>
+
+      <div id="threeContainer" class="three-container"></div>
+      <div class="touch-controls" aria-label="Controles táctiles">
+        <button type="button" data-dir="up" aria-label="Mover arriba">▲</button>
+        <button type="button" data-dir="left" aria-label="Mover izquierda">◀</button>
+        <button type="button" data-dir="down" aria-label="Mover abajo">▼</button>
+        <button type="button" data-dir="right" aria-label="Mover derecha">▶</button>
+      </div>
+    </main>
+
+    <aside class="sidebar">
+      <div class="panel-head">
+        <h2>GRAPH INSPECTOR</h2>
+        <span>LIVE TOPOLOGY</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <small>VERTICES |V|</small>
+          <strong id="vCount">0</strong>
+        </div>
+        <div class="kpi">
+          <small>EDGES |E|</small>
+          <strong id="eCount">0</strong>
+        </div>
+        <div class="kpi">
+          <small>BFS STEPS</small>
+          <strong id="bfsSteps">0</strong>
+        </div>
+        <div class="kpi">
+          <small>PAC NODE</small>
+          <strong id="pacCoord">[0,0]</strong>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>MAPA / GRAFO</h3>
+        <select id="mapSelect" class="map-select">
+          <option value="clasico">1. Clásico Arcade</option>
+          <option value="anillos">2. Anillos y Cruces</option>
+          <option value="laberinto">3. Laberinto Compacto</option>
+        </select>
+      </div>
+
+      <div class="section graph-config">
+        <h3>CONFIGURACIÓN DEL GRAFO</h3>
+        <label>Algoritmo
+          <select id="algorithmSelect" class="map-select">
+            <option value="dijkstra">Dijkstra (menor costo)</option>
+            <option value="bfs">BFS (ruta corta)</option>
+            <option value="dfs">DFS (exploración)</option>
+          </select>
+        </label>
+        <label>Pac-Man
+          <select id="pacNodeSelect" class="map-select"></select>
+        </label>
+        <label>Fantasmas activos
+          <select id="ghostCountSelect" class="map-select">
+            <option value="1">1 fantasma</option>
+            <option value="2">2 fantasmas</option>
+            <option value="3" selected>3 fantasmas</option>
+            <option value="4">4 fantasmas</option>
+          </select>
+        </label>
+        <div id="ghostNodeConfig" class="ghost-node-config"></div>
+        <label>Costo de una arista
+          <div class="edge-config">
+            <select id="edgeASelect" class="map-select"></select>
+            <select id="edgeBSelect" class="map-select"></select>
+            <input id="edgeWeightInput" type="number" min="1" max="99" value="1" />
+          </div>
+        </label>
+        <button id="applyConfigBtn" type="button" class="action-button">Aplicar configuración</button>
+        <button id="analyzeBtn" type="button" class="action-button secondary">Calcular rutas y amenaza</button>
+      </div>
+
+      <div class="section analysis-panel">
+        <h3>RESULTADO DE ANÁLISIS</h3>
+        <div id="threatResult" class="threat-result">Sin análisis</div>
+        <div id="routeTable" class="route-table"></div>
+      </div>
+
+      <div class="section overlays-section">
+        <h3>3D OVERLAYS</h3>
+        <label class="switch">
+          <input type="checkbox" id="chkGraph3D" />
+          <span>Nodos y Aristas 3D</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="chkPaths3D" checked />
+          <span>Rutas BFS en 3D</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="chkCamTop" />
+          <span>Vista Cenital / Ángulo</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="chkCamFirstPerson" />
+          <span>Primera persona (arrastra; scroll para zoom)</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="chkPause" />
+          <span>Pausa (Espacio)</span>
+        </label>
+      </div>
+
+      <div class="section">
+        <h3>GHOST AI (SOBRE GRAFO)</h3>
+        <ul class="ghost-list">
+          <li><i class="g-red"></i><div><b>Blinky</b><small>BFS directo a Pac-Man</small></div></li>
+          <li><i class="g-pink"></i><div><b>Pinky</b><small>BFS 3 nodos adelante</small></div></li>
+          <li><i class="g-cyan"></i><div><b>Inky</b><small>Patrulla de esquina / flanqueo</small></div></li>
+          <li><i class="g-orange"></i><div><b>Clyde</b><small>Se aleja cuando está cerca</small></div></li>
+        </ul>
+      </div>
+
+      <div class="foot-note">
+        <span>Mover: <b>WASD / Flechas</b></span>
+        <span>Pausa: <b>Espacio</b> · Reiniciar: <b>R</b></span>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="./game.js"></script>
+</body>
+</html>
