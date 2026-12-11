@@ -680,8 +680,30 @@ body {
   font-size: 0.72rem;
 }
 
-.mobile-pause {
+.mobile-pause,
+.mobile-portrait {
   display: none;
+}
+
+.player-role-button {
+  align-self: flex-start;
+  padding: 7px 10px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--cyan);
+  font-family: "Orbitron", sans-serif;
+  font-size: 0.64rem;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.player-role-button.ghost-active {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.16);
+  color: #fca5a5;
 }
 
 @media (pointer: coarse) and (orientation: landscape) {
@@ -744,7 +766,8 @@ body {
     max-width: none;
   }
 
-  .mobile-pause {
+  .mobile-pause,
+  .mobile-portrait {
     display: block;
     flex: 0 0 38px;
     width: 38px;
@@ -755,6 +778,17 @@ body {
     color: var(--gold);
     font-size: 1.15rem;
     touch-action: manipulation;
+    pointer-events: auto;
+  }
+
+  .mobile-portrait {
+    color: var(--cyan);
+  }
+
+  .player-role-button {
+    height: 38px;
+    padding: 4px 7px;
+    font-size: 0.58rem;
   }
 
   .pill {
@@ -811,4 +845,12 @@ body {
     width: 50px;
     height: 50px;
   }
+}
+
+.orientation-prompt.show-status {
+  display: block;
+}
+
+.orientation-prompt.show-status #landscapeBtn {
+  display: none;
 }

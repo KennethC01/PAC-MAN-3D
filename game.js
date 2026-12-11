@@ -232,6 +232,7 @@ worldGroup.add(gridHelper);
 // UI Refs
 const scoreEl = document.getElementById("score");
 const livesEl = document.getElementById("lives");
+const livesLabel = document.getElementById("livesLabel");
 const modeLabel = document.getElementById("modeLabel");
 const highScoreEl = document.getElementById("highScore");
 const levelLabel = document.getElementById("levelLabel");
@@ -245,8 +246,11 @@ const bannerTitle = document.getElementById("bannerTitle");
 const bannerSub = document.getElementById("bannerSub");
 const retryBtn = document.getElementById("retryBtn");
 const mobilePauseBtn = document.getElementById("mobilePauseBtn");
+const mobilePortraitBtn = document.getElementById("mobilePortraitBtn");
+const playerRoleBtn = document.getElementById("playerRoleBtn");
 const landscapeBtn = document.getElementById("landscapeBtn");
-const orientationStatus = document.getElementById("orientationStatus");
+const orientationPrompt = document.querySelector(".orientation-prompt");
+const orientationPromptText = document.getElementById("orientationPromptText");
 
 const mapSelect = document.getElementById("mapSelect");
 const chkGraph3D = document.getElementById("chkGraph3D");
@@ -271,6 +275,7 @@ const grafo = new Grafo();
 let grid = [];
 let dotMeshes = new Map();
 let particles3D = [];
+let playerRole = "pacman";
 let score = 0;
 let lives = 3;
 let dotsLeft = 0;
@@ -288,6 +293,8 @@ let initialDots = 0;
 let gameModeTimer = 7;
 let ghostMode = "scatter";
 let readyTimer = 2.5;
+const GHOST_HUNT_DURATION = 90;
+let ghostHuntTimer = GHOST_HUNT_DURATION;
 let routeAnalysis = [];
 const routeColors = [0xef4444, 0x2563eb, 0xf472b6, 0xf97316];
 let firstPersonYaw = 0;
@@ -676,7 +683,8 @@ function actualizarRutasAnalisis() {
 function resetActores() {
   const cfg = MAPAS[currentMapKey];
   const [pr, pc] = cfg.spawnPac;
-  pacman = crearEntidad(pr, pc, 6.4 + Math.min(level - 1, 5) * 0.12);
+  const velocidadPacman = (playerRole === "ghost" ? 5.2 : 6.4) + Math.min(level - 1, 5) * 0.12;
+  pacman = crearEntidad(pr, pc, velocidadPacman);
 
   if (ghosts.length === 0) {
     ghosts = [
@@ -685,13 +693,14 @@ function resetActores() {
       { ...crearEntidad(...cfg.ghostSpawns[2], 4.4), nombre: "Inky", hexColor: 0x22d3ee, tipo: "patrulla", ruta: [], mesh: crearFantasmaMesh(0x22d3ee) },
       { ...crearEntidad(...cfg.ghostSpawns[1], 4.2), nombre: "Clyde", hexColor: 0xf97316, tipo: "timido", ruta: [], mesh: crearFantasmaMesh(0xf97316) }
     ];
-  } else {
-    ghosts.forEach((g, idx) => {
-      const [r, c] = cfg.ghostSpawns[idx] || cfg.ghostSpawns[idx % cfg.ghostSpawns.length];
-      Object.assign(g, crearEntidad(r, c, g.speed));
-      g.ruta = [];
-    });
   }
+
+  const velocidades = [4.9, 4.6, 4.4, 4.2];
+  ghosts.forEach((g, idx) => {
+    const [r, c] = cfg.ghostSpawns[idx] || cfg.ghostSpawns[idx % cfg.ghostSpawns.length];
+    Object.assign(g, crearEntidad(r, c, velocidades[idx]));
+    g.ruta = [];
+  });
 }
 
 function iniciarJuego(mantenerPuntaje = false) {
@@ -723,7 +732,9 @@ function iniciarJuego(mantenerPuntaje = false) {
   countdownEl.classList.remove("hidden");
   gameModeTimer = 7;
   ghostMode = "scatter";
+  ghostHuntTimer = GHOST_HUNT_DURATION;
   chkPause.checked = false;
+  actualizarControlModo();
   actualizarControlPausa();
   banner.classList.add("hidden");
 
@@ -748,10 +759,14 @@ function actualizarUI() {
   }
   highScoreEl.textContent = String(highScore).padStart(4, "0");
   livesEl.textContent = lives > 0 ? "♥".repeat(lives) : "0";
+  livesLabel.textContent = playerRole === "ghost" ? "PAC LIVES" : "LIVES";
   pacCoordEl.textContent = `[${pacman.fila},${pacman.col}]`;
   levelLabel.textContent = String(level);
 
-  if (scaredTimer > 0) {
+  if (playerRole === "ghost") {
+    modeLabel.textContent = `HUNT ${Math.ceil(ghostHuntTimer)}s`;
+    modeLabel.className = "mode-hunt";
+  } else if (scaredTimer > 0) {
     modeLabel.textContent = `EAT GHOSTS ${scaredTimer.toFixed(1)}s`;
     modeLabel.className = "mode-scared";
   } else {
@@ -785,95 +800,200 @@ function obtenerDestino(fila, col, dir) {
   return { fila: nr, col: nc };
 }
 
-function stepPacman(dt) {
-  if (
-    pacman.nextDir.dr === -pacman.dir.dr &&
-    pacman.nextDir.dc === -pacman.dir.dc &&
-    (pacman.dir.dr !== 0 || pacman.dir.dc !== 0)
-  ) {
-    [pacman.fila, pacman.prevFila] = [pacman.prevFila, pacman.fila];
-    [pacman.col, pacman.prevCol] = [pacman.prevCol, pacman.col];
-    pacman.progreso = 1 - pacman.progreso;
-    pacman.dir = { ...pacman.nextDir };
+function obtenerDistanciasDesde(inicioId) {
+  const distancias = new Map();
+  if (!grafo.obtenerNodo(inicioId)) return distancias;
+
+  const cola = [inicioId];
+  distancias.set(inicioId, 0);
+  for (let indice = 0; indice < cola.length; indice++) {
+    const nodo = grafo.obtenerNodo(cola[indice]);
+    for (const vecinoId of nodo.vecinos) {
+      if (distancias.has(vecinoId)) continue;
+      distancias.set(vecinoId, distancias.get(nodo.id) + 1);
+      cola.push(vecinoId);
+    }
+  }
+  return distancias;
+}
+
+function evaluarRutaEscape(nodoId, anteriorId, pasos, distancias, visitados, distanciaMinima) {
+  const distancia = distancias.get(nodoId) ?? 0;
+  const minima = Math.min(distanciaMinima, distancia);
+  const nodo = grafo.obtenerNodo(nodoId);
+  if (!nodo) return { puntuacion: -Infinity };
+
+  const continuaciones = [...nodo.vecinos].filter((vecinoId) =>
+    vecinoId !== anteriorId && !visitados.has(vecinoId)
+  );
+  if (pasos <= 0 || continuaciones.length === 0) {
+    return {
+      puntuacion: minima * 8 + distancia * 0.5 + continuaciones.length * 1.5
+    };
   }
 
-  pacman.progreso += pacman.speed * dt;
+  let mejorRuta = { puntuacion: -Infinity };
+  for (const vecinoId of continuaciones) {
+    const siguienteVisitados = new Set(visitados);
+    siguienteVisitados.add(nodoId);
+    const ruta = evaluarRutaEscape(
+      vecinoId,
+      nodoId,
+      pasos - 1,
+      distancias,
+      siguienteVisitados,
+      minima
+    );
+    if (ruta.puntuacion > mejorRuta.puntuacion) mejorRuta = ruta;
+  }
+  return mejorRuta;
+}
 
-  if (pacman.progreso >= 1) {
-    pacman.progreso = 0;
-    pacman.prevFila = pacman.fila;
-    pacman.prevCol = pacman.col;
+function elegirDireccionEscapePacman() {
+  const direcciones = [
+    { dr: -1, dc: 0 },
+    { dr: 1, dc: 0 },
+    { dr: 0, dc: -1 },
+    { dr: 0, dc: 1 }
+  ];
+  const actualId = `${pacman.fila}-${pacman.col}`;
+  const opciones = direcciones.filter((dir) => {
+    const destino = obtenerDestino(pacman.fila, pacman.col, dir);
+    return grafo.tieneArista(actualId, `${destino.fila}-${destino.col}`);
+  });
+  const sinReversa = opciones.filter((dir) =>
+    dir.dr !== -pacman.dir.dr || dir.dc !== -pacman.dir.dc
+  );
+  const candidatas = sinReversa.length > 0 ? sinReversa : opciones;
+  if (candidatas.length === 0 || !ghosts[0]) return pacman.dir;
 
-    const ch = grid[pacman.fila][pacman.col];
-    if (ch === "." || ch === "o") {
-      grid[pacman.fila][pacman.col] = " ";
-      dotsLeft--;
-      const key = `${pacman.fila}-${pacman.col}`;
-      const dotMesh = dotMeshes.get(key);
-      if (dotMesh) {
-        dotsGroup.remove(dotMesh);
-        dotMeshes.delete(key);
-      }
+  const fantasmaId = `${ghosts[0].fila}-${ghosts[0].col}`;
+  const distancias = obtenerDistanciasDesde(fantasmaId);
+  const opcionesSeguras = candidatas.map((dir) => {
+    const destino = obtenerDestino(pacman.fila, pacman.col, dir);
+    const destinoId = `${destino.fila}-${destino.col}`;
+    const ruta = evaluarRutaEscape(
+      destinoId,
+      actualId,
+      4,
+      distancias,
+      new Set([actualId]),
+      Infinity
+    );
+    return { dir, puntuacion: ruta.puntuacion + Math.random() * 0.1 };
+  });
+  const mejorPuntuacion = Math.max(...opcionesSeguras.map((opcion) => opcion.puntuacion));
+  const mejores = opcionesSeguras.filter((opcion) => opcion.puntuacion === mejorPuntuacion);
+  return mejores[Math.floor(Math.random() * mejores.length)].dir;
+}
 
-      const wPos = gridToWorld(pacman.fila, pacman.col, 0.25);
-      if (ch === "o") {
-        score += 50;
-        ghostChain = 0;
-        scaredTimer = 9; // 9 segundos para comer fantasmas en azul
-        spawnBurst3D(wPos, 0x38bdf8, 22);
-        reproducirTono(220, 0.18, "square", 0.04);
-      } else {
-        score += 10;
-        spawnBurst3D(wPos, 0xfef08a, 6);
-        reproducirTono(620 + (dotsLeft % 3) * 80, 0.025, "square", 0.012);
-      }
+function moverEntidad(entidad, dt, alLlegar = null, multiplicadorVelocidad = 1) {
+  if (
+    entidad.nextDir.dr === -entidad.dir.dr &&
+    entidad.nextDir.dc === -entidad.dir.dc &&
+    (entidad.dir.dr !== 0 || entidad.dir.dc !== 0)
+  ) {
+    [entidad.fila, entidad.prevFila] = [entidad.prevFila, entidad.fila];
+    [entidad.col, entidad.prevCol] = [entidad.prevCol, entidad.col];
+    entidad.progreso = 1 - entidad.progreso;
+    entidad.dir = { ...entidad.nextDir };
+  }
 
-      if (!fruitSpawned && dotsLeft <= initialDots - Math.floor(initialDots * 0.45)) {
-        fruitSpawned = true;
-        const cfg = MAPAS[currentMapKey];
-        const pos = gridToWorld(cfg.spawnPac[0] - 2, cfg.spawnPac[1], 0.42);
-        fruitMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.34, 16, 16),
-          new THREE.MeshStandardMaterial({
-            color: 0xfb7185,
-            emissive: 0xbe123c,
-            emissiveIntensity: 0.55
-          })
-        );
-        fruitMesh.position.copy(pos);
-        dotsGroup.add(fruitMesh);
-        fruitTimer = 12;
-      }
+  entidad.progreso += entidad.speed * multiplicadorVelocidad * dt;
 
-      if (dotsLeft <= 0) {
-        terminarJuego(true);
-        return;
+  if (entidad.progreso >= 1) {
+    entidad.progreso = 0;
+    entidad.prevFila = entidad.fila;
+    entidad.prevCol = entidad.col;
+    if (alLlegar) alLlegar();
+    if (gameOver) return;
+
+    const actualId = `${entidad.fila}-${entidad.col}`;
+    if (entidad.nextDir.dr !== 0 || entidad.nextDir.dc !== 0) {
+      const destinoSiguiente = obtenerDestino(entidad.fila, entidad.col, entidad.nextDir);
+      if (grafo.tieneArista(actualId, `${destinoSiguiente.fila}-${destinoSiguiente.col}`)) {
+        entidad.dir = { ...entidad.nextDir };
       }
     }
 
-    const actualId = `${pacman.fila}-${pacman.col}`;
-    if (pacman.nextDir.dr !== 0 || pacman.nextDir.dc !== 0) {
-      const destNext = obtenerDestino(pacman.fila, pacman.col, pacman.nextDir);
-      if (grafo.tieneArista(actualId, `${destNext.fila}-${destNext.col}`)) {
-        pacman.dir = { ...pacman.nextDir };
-      }
-    }
-
-    if (pacman.dir.dr !== 0 || pacman.dir.dc !== 0) {
-      const dest = obtenerDestino(pacman.fila, pacman.col, pacman.dir);
-      if (grafo.tieneArista(actualId, `${dest.fila}-${dest.col}`)) {
-        pacman.fila = dest.fila;
-        pacman.col = dest.col;
+    if (entidad.dir.dr !== 0 || entidad.dir.dc !== 0) {
+      const destino = obtenerDestino(entidad.fila, entidad.col, entidad.dir);
+      if (grafo.tieneArista(actualId, `${destino.fila}-${destino.col}`)) {
+        entidad.fila = destino.fila;
+        entidad.col = destino.col;
       } else {
-        pacman.progreso = 1;
+        entidad.progreso = 1;
       }
     } else {
-      pacman.progreso = 1;
+      entidad.progreso = 1;
     }
   }
 }
 
+function recogerPuntoPacman() {
+  const ch = grid[pacman.fila][pacman.col];
+  if (ch === "." || ch === "o") {
+    grid[pacman.fila][pacman.col] = " ";
+    dotsLeft--;
+    const key = `${pacman.fila}-${pacman.col}`;
+    const dotMesh = dotMeshes.get(key);
+    if (dotMesh) {
+      dotsGroup.remove(dotMesh);
+      dotMeshes.delete(key);
+    }
+
+    const wPos = gridToWorld(pacman.fila, pacman.col, 0.25);
+    if (ch === "o") {
+      score += 50;
+      ghostChain = 0;
+      scaredTimer = 9;
+      spawnBurst3D(wPos, 0x38bdf8, 22);
+      reproducirTono(220, 0.18, "square", 0.04);
+    } else {
+      score += 10;
+      spawnBurst3D(wPos, 0xfef08a, 6);
+      reproducirTono(620 + (dotsLeft % 3) * 80, 0.025, "square", 0.012);
+    }
+
+    if (!fruitSpawned && dotsLeft <= initialDots - Math.floor(initialDots * 0.45)) {
+      fruitSpawned = true;
+      const cfg = MAPAS[currentMapKey];
+      const pos = gridToWorld(cfg.spawnPac[0] - 2, cfg.spawnPac[1], 0.42);
+      fruitMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 16, 16),
+        new THREE.MeshStandardMaterial({
+          color: 0xfb7185,
+          emissive: 0xbe123c,
+          emissiveIntensity: 0.55
+        })
+      );
+      fruitMesh.position.copy(pos);
+      dotsGroup.add(fruitMesh);
+      fruitTimer = 12;
+    }
+
+    if (dotsLeft <= 0) {
+      terminarJuego(true);
+    }
+  }
+}
+
+function stepPacman(dt) {
+  moverEntidad(pacman, dt, () => {
+    if (playerRole === "ghost") {
+      pacman.nextDir = elegirDireccionEscapePacman();
+    } else {
+      recogerPuntoPacman();
+    }
+  });
+}
+
+function stepFantasmaJugador(dt) {
+  if (ghosts[0]) moverEntidad(ghosts[0], dt, null, 1.4);
+}
+
 function stepFantasmas(dt) {
+  if (playerRole === "ghost") return;
   const pacId = `${pacman.fila}-${pacman.col}`;
 
   ghosts.forEach((g, idx) => {
@@ -942,8 +1062,34 @@ function getWorldPosInterpolated(ent, y = 0.25) {
   return gridToWorld(r, c, y);
 }
 
+function obtenerActorControlado() {
+  return playerRole === "ghost" && ghosts[0] ? ghosts[0] : pacman;
+}
+
 function checkHits() {
   const pPos = getWorldPosInterpolated(pacman, 0.25);
+
+  if (playerRole === "ghost") {
+    const fantasmaJugador = ghosts[0];
+    if (!fantasmaJugador || invulnTimer > 0) return;
+
+    const fantasmaPos = getWorldPosInterpolated(fantasmaJugador, 0.25);
+    if (pPos.distanceTo(fantasmaPos) < CELL * 0.72) {
+      lives--;
+      score += 250;
+      spawnBurst3D(pPos, fantasmaJugador.hexColor, 22);
+      reproducirTono(440, 0.16, "square", 0.04);
+
+      if (lives <= 0) {
+        terminarJuego(true);
+      } else {
+        invulnTimer = 1.2;
+        resetActores();
+      }
+    }
+    return;
+  }
+
   const spawns = MAPAS[currentMapKey].ghostSpawns;
 
   if (fruitMesh && fruitTimer > 0) {
@@ -990,22 +1136,33 @@ function checkHits() {
 function terminarJuego(won) {
   gameOver = true;
   actualizarUI();
-  bannerTitle.textContent = won ? "YOU WIN!" : "GAME OVER";
-  bannerSub.textContent = won
-    ? `Nivel ${level} completado · Score: ${score} pts`
-    : `Score: ${score} pts · Presiona R para reiniciar`;
+  if (playerRole === "ghost") {
+    bannerTitle.textContent = won ? "PAC-MAN CAUGHT!" : "PAC-MAN ESCAPED!";
+    bannerSub.textContent = won
+      ? `Atrapaste a Pac-Man · Score: ${score} pts`
+      : `Se acabó el tiempo · Score: ${score} pts`;
+  } else {
+    bannerTitle.textContent = won ? "YOU WIN!" : "GAME OVER";
+    bannerSub.textContent = won
+      ? `Nivel ${level} completado · Score: ${score} pts`
+      : `Score: ${score} pts · Presiona R para reiniciar`;
+  }
   banner.classList.remove("hidden");
   if (won) {
     reproducirTono(880, 0.35, "sine", 0.05);
-    setTimeout(() => {
-      level++;
-      iniciarJuego(true);
-    }, 2200);
+    if (playerRole === "pacman") {
+      setTimeout(() => {
+        level++;
+        iniciarJuego(true);
+      }, 2200);
+    }
   }
 }
 
 function updateVisuals3D(dt, nowMs) {
   const pPos = getWorldPosInterpolated(pacman, 0.26);
+  const actorControlado = obtenerActorControlado();
+  const posicionControlada = getWorldPosInterpolated(actorControlado, 0.26);
   pacVisual.group.position.copy(pPos);
   pacVisual.group.visible = true;
 
@@ -1021,9 +1178,11 @@ function updateVisuals3D(dt, nowMs) {
   const isScared = scaredTimer > 0;
   const blinkScared = isScared && scaredTimer < 2.2 && Math.sin(nowMs * 0.025) > 0;
 
-  for (const g of ghosts) {
+  for (const [idx, g] of ghosts.entries()) {
     const gPos = getWorldPosInterpolated(g, 0.28);
     g.mesh.group.position.set(gPos.x, gPos.y + Math.sin(nowMs * 0.008) * 0.04, gPos.z);
+    g.mesh.group.visible = playerRole !== "ghost" || idx === 0;
+    g.mesh.group.scale.setScalar(playerRole === "ghost" && g === ghosts[0] ? 1.18 : 1);
 
     const activeHex = isScared ? (blinkScared ? 0xe2e8f0 : 0x2563eb) : g.hexColor;
     g.mesh.mat.color.setHex(activeHex);
@@ -1067,33 +1226,33 @@ function updateVisuals3D(dt, nowMs) {
   let cameraLookAt;
   if (chkCamFirstPerson.checked) {
     if (!firstPersonInitialized) {
-      const dirX = pacman.dir.dc;
-      const dirZ = pacman.dir.dr;
+      const dirX = actorControlado.dir.dc;
+      const dirZ = actorControlado.dir.dr;
       firstPersonYaw = dirX === 0 && dirZ === 0 ? 0 : Math.atan2(dirX, -dirZ);
       firstPersonPitch = -0.08;
       firstPersonInitialized = true;
     }
 
-    const moveX = pacman.dir.dc;
-    const moveZ = pacman.dir.dr;
+    const moveX = actorControlado.dir.dc;
+    const moveZ = actorControlado.dir.dr;
     const hasDirection = moveX !== 0 || moveZ !== 0;
     const backX = hasDirection ? -moveX : 0;
     const backZ = hasDirection ? -moveZ : 1;
     targetCamPos = new THREE.Vector3(
-      pPos.x + backX * firstPersonDistance,
-      pPos.y + 0.72,
-      pPos.z + backZ * firstPersonDistance
+      posicionControlada.x + backX * firstPersonDistance,
+      posicionControlada.y + 0.72,
+      posicionControlada.z + backZ * firstPersonDistance
     );
     cameraLookAt = new THREE.Vector3(
-      pPos.x + backX * FIRST_PERSON_DEFAULT_DISTANCE + Math.sin(firstPersonYaw) * Math.cos(firstPersonPitch) * CELL * 3,
-      pPos.y + 0.72 + Math.sin(firstPersonPitch) * CELL * 3,
-      pPos.z + backZ * FIRST_PERSON_DEFAULT_DISTANCE - Math.cos(firstPersonYaw) * Math.cos(firstPersonPitch) * CELL * 3
+      posicionControlada.x + backX * FIRST_PERSON_DEFAULT_DISTANCE + Math.sin(firstPersonYaw) * Math.cos(firstPersonPitch) * CELL * 3,
+      posicionControlada.y + 0.72 + Math.sin(firstPersonPitch) * CELL * 3,
+      posicionControlada.z + backZ * FIRST_PERSON_DEFAULT_DISTANCE - Math.cos(firstPersonYaw) * Math.cos(firstPersonPitch) * CELL * 3
     );
   } else {
     targetCamPos = chkCamTop.checked
       ? new THREE.Vector3(0, 29, 0.01)
-      : new THREE.Vector3(pPos.x * 0.35, 19.5, 16.5 + pPos.z * 0.25);
-    cameraLookAt = new THREE.Vector3(pPos.x * 0.25, 0, pPos.z * 0.25);
+      : new THREE.Vector3(posicionControlada.x * 0.35, 19.5, 16.5 + posicionControlada.z * 0.25);
+    cameraLookAt = new THREE.Vector3(posicionControlada.x * 0.25, 0, posicionControlada.z * 0.25);
   }
 
   camera.position.lerp(targetCamPos, 1 - Math.exp(-6 * dt));
@@ -1103,32 +1262,61 @@ function updateVisuals3D(dt, nowMs) {
 }
 
 // Controles
+function mostrarAvisoOrientacion(mensaje) {
+  orientationPromptText.textContent = mensaje;
+  orientationPrompt.classList.add("show-status");
+}
+
+function restablecerAvisoOrientacion() {
+  orientationPromptText.textContent = "Para jugar mejor, usa el teléfono en horizontal.";
+  orientationPrompt.classList.remove("show-status");
+}
+
 async function solicitarOrientacionHorizontal() {
-  orientationStatus.textContent = "";
+  restablecerAvisoOrientacion();
 
   if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
     try {
       await document.documentElement.requestFullscreen();
     } catch {
-      orientationStatus.textContent = "Gira el teléfono manualmente para jugar en horizontal.";
+      mostrarAvisoOrientacion("Gira el teléfono manualmente para jugar en horizontal.");
       return;
     }
   }
 
   const orientation = window.screen.orientation;
   if (!orientation || typeof orientation.lock !== "function") {
-    orientationStatus.textContent = "Gira el teléfono manualmente para jugar en horizontal.";
+    mostrarAvisoOrientacion("Gira el teléfono manualmente para jugar en horizontal.");
     return;
   }
 
   try {
     await orientation.lock("landscape");
   } catch {
-    orientationStatus.textContent = "Tu navegador no permite girar automáticamente. Gira el teléfono.";
+    mostrarAvisoOrientacion("Tu navegador no permite girar automáticamente. Gira el teléfono.");
+  }
+}
+
+async function solicitarOrientacionVertical() {
+  const orientation = window.screen.orientation;
+  if (!orientation || typeof orientation.lock !== "function") {
+    mostrarAvisoOrientacion("Gira el teléfono manualmente para volver a vertical.");
+    return;
+  }
+
+  try {
+    await orientation.lock("portrait");
+    restablecerAvisoOrientacion();
+  } catch {
+    if (typeof orientation.unlock === "function") {
+      orientation.unlock();
+    }
+    mostrarAvisoOrientacion("Gira el teléfono manualmente para volver a vertical.");
   }
 }
 
 landscapeBtn.addEventListener("click", solicitarOrientacionHorizontal);
+mobilePortraitBtn.addEventListener("click", solicitarOrientacionVertical);
 
 function actualizarControlPausa() {
   mobilePauseBtn.setAttribute("aria-pressed", String(paused));
@@ -1136,15 +1324,38 @@ function actualizarControlPausa() {
   mobilePauseBtn.textContent = paused ? "▶" : "Ⅱ";
 }
 
+function actualizarControlModo() {
+  const controlandoFantasma = playerRole === "ghost";
+  playerRoleBtn.textContent = controlandoFantasma ? "FANTASMA" : "PAC-MAN";
+  playerRoleBtn.classList.toggle("ghost-active", controlandoFantasma);
+  playerRoleBtn.setAttribute("aria-pressed", String(controlandoFantasma));
+  playerRoleBtn.setAttribute(
+    "aria-label",
+    controlandoFantasma
+      ? "Modo fantasma activo. Cambiar a modo Pac-Man"
+      : "Cambiar a modo fantasma y perseguir a Pac-Man"
+  );
+  playerRoleBtn.title = controlandoFantasma
+    ? "Modo fantasma activo: caza a Pac-Man. Pulsa para volver al modo Pac-Man."
+    : "Modo Pac-Man activo. Pulsa para jugar como fantasma y cazar a Pac-Man.";
+}
+
+playerRoleBtn.addEventListener("click", () => {
+  playerRole = playerRole === "pacman" ? "ghost" : "pacman";
+  firstPersonInitialized = false;
+  iniciarJuego(false);
+});
+
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
+  const actorControlado = obtenerActorControlado();
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
     e.preventDefault();
   }
-  if (k === "arrowup" || k === "w") pacman.nextDir = { dr: -1, dc: 0 };
-  if (k === "arrowdown" || k === "s") pacman.nextDir = { dr: 1, dc: 0 };
-  if (k === "arrowleft" || k === "a") pacman.nextDir = { dr: 0, dc: -1 };
-  if (k === "arrowright" || k === "d") pacman.nextDir = { dr: 0, dc: 1 };
+  if (k === "arrowup" || k === "w") actorControlado.nextDir = { dr: -1, dc: 0 };
+  if (k === "arrowdown" || k === "s") actorControlado.nextDir = { dr: 1, dc: 0 };
+  if (k === "arrowleft" || k === "a") actorControlado.nextDir = { dr: 0, dc: -1 };
+  if (k === "arrowright" || k === "d") actorControlado.nextDir = { dr: 0, dc: 1 };
 
   if (k === " ") {
     paused = !paused;
@@ -1164,7 +1375,7 @@ const direccionesTactiles = {
 document.querySelectorAll("[data-dir]").forEach((button) => {
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
-    pacman.nextDir = { ...direccionesTactiles[button.dataset.dir] };
+    obtenerActorControlado().nextDir = { ...direccionesTactiles[button.dataset.dir] };
   });
 });
 
@@ -1278,7 +1489,7 @@ renderer.domElement.addEventListener("pointermove", (event) => {
 
   const lookX = Math.sin(firstPersonYaw);
   const lookZ = -Math.cos(firstPersonYaw);
-  pacman.nextDir = Math.abs(lookX) > Math.abs(lookZ)
+  obtenerActorControlado().nextDir = Math.abs(lookX) > Math.abs(lookZ)
     ? { dr: 0, dc: Math.sign(lookX) }
     : { dr: Math.sign(lookZ), dc: 0 };
 });
@@ -1322,6 +1533,9 @@ window.addEventListener("resize", () => {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
+  if (window.matchMedia("(orientation: portrait)").matches) {
+    restablecerAvisoOrientacion();
+  }
 });
 
 let prevTime = performance.now();
@@ -1331,7 +1545,7 @@ function animate(nowMs) {
   const dt = Math.min(0.05, (nowMs - prevTime) / 1000);
   prevTime = nowMs;
 
-  if (readyTimer > 0 && !gameOver) {
+  if (readyTimer > 0 && !gameOver && !paused) {
     readyTimer -= dt;
     const valor = Math.ceil(readyTimer);
     countdownEl.textContent = valor > 0 ? String(valor) : "GO!";
@@ -1340,7 +1554,7 @@ function animate(nowMs) {
     }
   }
 
-  if (fruitTimer > 0) {
+  if (fruitTimer > 0 && !paused) {
     fruitTimer -= dt;
     if (fruitTimer <= 0 && fruitMesh) {
       dotsGroup.remove(fruitMesh);
@@ -1348,7 +1562,14 @@ function animate(nowMs) {
     }
   }
 
-  if (!gameOver && readyTimer <= 0) {
+  if (playerRole === "ghost" && !gameOver && !paused && readyTimer <= 0) {
+    ghostHuntTimer = Math.max(0, ghostHuntTimer - dt);
+    if (ghostHuntTimer <= 0) {
+      terminarJuego(false);
+    }
+  }
+
+  if (!gameOver && !paused && readyTimer <= 0) {
     gameModeTimer -= dt;
     if (gameModeTimer <= 0) {
       ghostMode = ghostMode === "scatter" ? "chase" : "scatter";
@@ -1365,6 +1586,7 @@ function animate(nowMs) {
     }
     stepPacman(dt);
     stepFantasmas(dt);
+    if (playerRole === "ghost") stepFantasmaJugador(dt);
     checkHits();
     actualizarUI();
   }

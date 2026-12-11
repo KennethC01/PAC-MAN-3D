@@ -32,7 +32,7 @@
               <strong id="highScore">0000</strong>
             </div>
             <div class="pill">
-              <span>LIVES</span>
+              <span id="livesLabel">LIVES</span>
               <strong id="lives">♥♥♥</strong>
             </div>
             <div class="pill">
@@ -44,6 +44,8 @@
               <strong id="levelLabel">1</strong>
             </div>
           </div>
+          <button id="playerRoleBtn" class="player-role-button" type="button" aria-label="Cambiar a modo fantasma" title="Modo Pac-Man: cambia para perseguir a Pac-Man">PAC</button>
+          <button id="mobilePortraitBtn" class="mobile-portrait" type="button" aria-label="Volver a orientación vertical">↕</button>
           <button id="mobilePauseBtn" class="mobile-pause" type="button" aria-label="Pausar juego" aria-pressed="false">Ⅱ</button>
         </div>
 
@@ -57,9 +59,8 @@
 
       <div id="threeContainer" class="three-container"></div>
       <div class="orientation-prompt">
-        <p>Para jugar mejor, usa el teléfono en horizontal.</p>
+        <p id="orientationPromptText" aria-live="polite">Para jugar mejor, usa el teléfono en horizontal.</p>
         <button id="landscapeBtn" type="button">Intentar horizontal</button>
-        <small id="orientationStatus" aria-live="polite"></small>
       </div>
       <div class="touch-controls" aria-label="Controles táctiles">
         <button type="button" data-dir="up" aria-label="Mover arriba">▲</button>
