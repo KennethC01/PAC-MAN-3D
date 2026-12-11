@@ -800,12 +800,14 @@ function obtenerDestino(fila, col, dir) {
   return { fila: nr, col: nc };
 }
 
-function obtenerDistanciasDesde(inicioId) {
+function obtenerDistanciasDesde(inicios) {
   const distancias = new Map();
-  if (!grafo.obtenerNodo(inicioId)) return distancias;
-
-  const cola = [inicioId];
-  distancias.set(inicioId, 0);
+  const cola = [];
+  for (const inicioId of inicios) {
+    if (!grafo.obtenerNodo(inicioId) || distancias.has(inicioId)) continue;
+    distancias.set(inicioId, 0);
+    cola.push(inicioId);
+  }
   for (let indice = 0; indice < cola.length; indice++) {
     const nodo = grafo.obtenerNodo(cola[indice]);
     for (const vecinoId of nodo.vecinos) {
@@ -861,15 +863,23 @@ function elegirDireccionEscapePacman() {
     const destino = obtenerDestino(pacman.fila, pacman.col, dir);
     return grafo.tieneArista(actualId, `${destino.fila}-${destino.col}`);
   });
-  const sinReversa = opciones.filter((dir) =>
-    dir.dr !== -pacman.dir.dr || dir.dc !== -pacman.dir.dc
-  );
-  const candidatas = sinReversa.length > 0 ? sinReversa : opciones;
-  if (candidatas.length === 0 || !ghosts[0]) return pacman.dir;
+  if (opciones.length === 0 || !ghosts[0]) return pacman.dir;
 
-  const fantasmaId = `${ghosts[0].fila}-${ghosts[0].col}`;
-  const distancias = obtenerDistanciasDesde(fantasmaId);
-  const opcionesSeguras = candidatas.map((dir) => {
+  const fantasma = ghosts[0];
+  const amenazas = [
+    `${fantasma.prevFila}-${fantasma.prevCol}`,
+    `${fantasma.fila}-${fantasma.col}`
+  ];
+  if (fantasma.dir.dr !== 0 || fantasma.dir.dc !== 0) {
+    const siguiente = obtenerDestino(fantasma.fila, fantasma.col, fantasma.dir);
+    const siguienteId = `${siguiente.fila}-${siguiente.col}`;
+    if (grafo.tieneArista(`${fantasma.fila}-${fantasma.col}`, siguienteId)) {
+      amenazas.push(siguienteId);
+    }
+  }
+
+  const distancias = obtenerDistanciasDesde(amenazas);
+  const opcionesSeguras = opciones.map((dir) => {
     const destino = obtenerDestino(pacman.fila, pacman.col, dir);
     const destinoId = `${destino.fila}-${destino.col}`;
     const ruta = evaluarRutaEscape(
@@ -880,7 +890,11 @@ function elegirDireccionEscapePacman() {
       new Set([actualId]),
       Infinity
     );
-    return { dir, puntuacion: ruta.puntuacion + Math.random() * 0.1 };
+    const reversa = dir.dr === -pacman.dir.dr && dir.dc === -pacman.dir.dc;
+    return {
+      dir,
+      puntuacion: ruta.puntuacion - (reversa ? 0.5 : 0) + Math.random() * 0.1
+    };
   });
   const mejorPuntuacion = Math.max(...opcionesSeguras.map((opcion) => opcion.puntuacion));
   const mejores = opcionesSeguras.filter((opcion) => opcion.puntuacion === mejorPuntuacion);
