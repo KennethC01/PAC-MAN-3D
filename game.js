@@ -1145,6 +1145,15 @@ function obtenerActorControlado() {
   return playerRole === "ghost" && ghosts[0] ? ghosts[0] : pacman;
 }
 
+function inicializarPrimeraPersona(actorControlado) {
+  if (firstPersonInitialized) return;
+  const dirX = actorControlado.dir.dc;
+  const dirZ = actorControlado.dir.dr;
+  firstPersonYaw = dirX === 0 && dirZ === 0 ? 0 : Math.atan2(dirX, -dirZ);
+  firstPersonPitch = -0.08;
+  firstPersonInitialized = true;
+}
+
 function checkHits() {
   const pPos = getWorldPosInterpolated(pacman, 0.25);
 
@@ -1304,13 +1313,7 @@ function updateVisuals3D(dt, nowMs) {
   let targetCamPos;
   let cameraLookAt;
   if (chkCamFirstPerson.checked) {
-    if (!firstPersonInitialized) {
-      const dirX = actorControlado.dir.dc;
-      const dirZ = actorControlado.dir.dr;
-      firstPersonYaw = dirX === 0 && dirZ === 0 ? 0 : Math.atan2(dirX, -dirZ);
-      firstPersonPitch = -0.08;
-      firstPersonInitialized = true;
-    }
+    inicializarPrimeraPersona(actorControlado);
 
     const moveX = actorControlado.dir.dc;
     const moveZ = actorControlado.dir.dr;
@@ -1431,10 +1434,10 @@ window.addEventListener("keydown", (e) => {
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
     e.preventDefault();
   }
-  if (k === "arrowup" || k === "w") actorControlado.nextDir = { dr: -1, dc: 0 };
-  if (k === "arrowdown" || k === "s") actorControlado.nextDir = { dr: 1, dc: 0 };
-  if (k === "arrowleft" || k === "a") actorControlado.nextDir = { dr: 0, dc: -1 };
-  if (k === "arrowright" || k === "d") actorControlado.nextDir = { dr: 0, dc: 1 };
+  if (k === "arrowup" || k === "w") actorControlado.nextDir = obtenerDireccionDeCamara("up", actorControlado);
+  if (k === "arrowdown" || k === "s") actorControlado.nextDir = obtenerDireccionDeCamara("down", actorControlado);
+  if (k === "arrowleft" || k === "a") actorControlado.nextDir = obtenerDireccionDeCamara("left", actorControlado);
+  if (k === "arrowright" || k === "d") actorControlado.nextDir = obtenerDireccionDeCamara("right", actorControlado);
 
   if (k === " ") {
     paused = !paused;
@@ -1451,10 +1454,29 @@ const direccionesTactiles = {
   right: { dr: 0, dc: 1 }
 };
 
+function obtenerDireccionDeCamara(control, actorControlado) {
+  const direccionFija = direccionesTactiles[control];
+  if (!chkCamFirstPerson.checked) return { ...direccionFija };
+
+  inicializarPrimeraPersona(actorControlado);
+  const adelanteEnFila = -Math.cos(firstPersonYaw);
+  const adelanteEnColumna = Math.sin(firstPersonYaw);
+  const adelante = Math.abs(adelanteEnFila) >= Math.abs(adelanteEnColumna)
+    ? { dr: Math.sign(adelanteEnFila), dc: 0 }
+    : { dr: 0, dc: Math.sign(adelanteEnColumna) };
+  const derecha = { dr: adelante.dc, dc: -adelante.dr };
+
+  if (control === "up") return adelante;
+  if (control === "down") return { dr: -adelante.dr, dc: -adelante.dc };
+  if (control === "right") return derecha;
+  return { dr: -derecha.dr, dc: -derecha.dc };
+}
+
 document.querySelectorAll("[data-dir]").forEach((button) => {
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
-    obtenerActorControlado().nextDir = { ...direccionesTactiles[button.dataset.dir] };
+    const actorControlado = obtenerActorControlado();
+    actorControlado.nextDir = obtenerDireccionDeCamara(button.dataset.dir, actorControlado);
   });
 });
 
