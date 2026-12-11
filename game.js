@@ -91,6 +91,66 @@ const MAPAS = {
       "#.................#",
       "###################"
     ]
+  },
+  cruces: {
+    spawnPac: [18, 9],
+    ghostSpawns: [
+      [10, 8],
+      [10, 9],
+      [10, 10]
+    ],
+    layout: [
+      "###################",
+      "#........o........#",
+      "#....#.....#......#",
+      "#....#.....#......#",
+      "#.................#",
+      "#..##......##.....#",
+      "#..##......##.....#",
+      "#.................#",
+      "#......###........#",
+      "#......#.#........#",
+      "#.................#",
+      "#.........#.......#",
+      "#....#....#.......#",
+      "#....#....#.......#",
+      "#.................#",
+      "#..#..........#...#",
+      "#..#..........#...#",
+      "#.................#",
+      "#.................#",
+      "###################"
+    ]
+  },
+  columnas: {
+    spawnPac: [18, 9],
+    ghostSpawns: [
+      [10, 8],
+      [10, 9],
+      [10, 10]
+    ],
+    layout: [
+      "###################",
+      "#o.......o........#",
+      "#..#....#....#....#",
+      "#..#....#....#....#",
+      "#.................#",
+      "#....#....#....#..#",
+      "#....#....#....#..#",
+      "#.................#",
+      "#.#...#....#...#..#",
+      "##...#....#.......#",
+      "#.................#",
+      "#......#...#......#",
+      "#......#...#......#",
+      "#.................#",
+      "#..#....#....#....#",
+      "#..#....#....#....#",
+      "#.................#",
+      "#.................#",
+      "#.................#",
+      "###################"
+    ]
   }
 };
 
@@ -184,6 +244,7 @@ const banner = document.getElementById("banner");
 const bannerTitle = document.getElementById("bannerTitle");
 const bannerSub = document.getElementById("bannerSub");
 const retryBtn = document.getElementById("retryBtn");
+const mobilePauseBtn = document.getElementById("mobilePauseBtn");
 
 const mapSelect = document.getElementById("mapSelect");
 const chkGraph3D = document.getElementById("chkGraph3D");
@@ -661,6 +722,7 @@ function iniciarJuego(mantenerPuntaje = false) {
   gameModeTimer = 7;
   ghostMode = "scatter";
   chkPause.checked = false;
+  actualizarControlPausa();
   banner.classList.add("hidden");
 
   for (const p of particles3D) particlesGroup.remove(p.mesh);
@@ -1039,6 +1101,12 @@ function updateVisuals3D(dt, nowMs) {
 }
 
 // Controles
+function actualizarControlPausa() {
+  mobilePauseBtn.setAttribute("aria-pressed", String(paused));
+  mobilePauseBtn.setAttribute("aria-label", paused ? "Continuar juego" : "Pausar juego");
+  mobilePauseBtn.textContent = paused ? "▶" : "Ⅱ";
+}
+
 window.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
@@ -1052,6 +1120,7 @@ window.addEventListener("keydown", (e) => {
   if (k === " ") {
     paused = !paused;
     chkPause.checked = paused;
+    actualizarControlPausa();
   }
   if (k === "r") iniciarJuego(false);
 });
@@ -1207,6 +1276,13 @@ renderer.domElement.addEventListener("pointercancel", terminarMiradaMouse);
 
 chkPause.addEventListener("change", () => {
   paused = chkPause.checked;
+  actualizarControlPausa();
+});
+
+mobilePauseBtn.addEventListener("click", () => {
+  paused = !paused;
+  chkPause.checked = paused;
+  actualizarControlPausa();
 });
 
 retryBtn.addEventListener("click", () => iniciarJuego(false));
